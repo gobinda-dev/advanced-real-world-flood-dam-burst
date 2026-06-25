@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HydraLab Flood & Dam Burst Simulator</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="stage" aria-label="3D flood simulation viewport">
+        <canvas id="scene"></canvas>
+        <canvas id="rainLayer"></canvas>
+        <div class="viewport-hud top-left">
+          <div class="brand-mark">HYDRALAB</div>
+          <div class="subline">Numerical methods laboratory for urban flood and dam breach modeling</div>
+        </div>
+        <div class="viewport-hud top-right">
+          <button id="playPause" class="icon-btn" title="Start or pause simulation">Pause</button>
+          <button id="resetSim" class="icon-btn" title="Reset hydrology state">Reset</button>
+          <button id="soundToggle" class="icon-btn" title="Toggle rain and breach sound">Sound Off</button>
+          <button id="burstDam" class="danger-btn" title="Trigger dam breach">Breach Dam</button>
+        </div>
+        <div class="legend">
+          <span><i class="risk safe"></i>Safe</span>
+          <span><i class="risk moderate"></i>Moderate</span>
+          <span><i class="risk high"></i>High</span>
+          <span><i class="risk severe"></i>Severe</span>
+        </div>
+        <div class="viewport-hud bottom-left">
+          Drag to rotate - Wheel to zoom - Shift + drag to pan - Click terrain to inspect a cell
+        </div>
+      </section>
+
+      <aside class="control-panel">
+        <header>
+          <p class="eyebrow">Disaster Prediction Center</p>
+          <h1>Flood & Dam Burst Simulation</h1>
+        </header>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>Scenario Controls</h2>
+            <span id="simClock">t = 0.0 min</span>
+          </div>
+          <label>Rainfall intensity <output id="rainOut">38</output> mm/h
+            <input id="rainfall" type="range" min="0" max="150" value="38" />
+          </label>
+          <label>Dam breach size <output id="breachOut">34</output> %
+            <input id="breach" type="range" min="0" max="100" value="34" />
+          </label>
+          <label>Terrain roughness n <output id="roughOut">0.045</output>
+            <input id="roughness" type="range" min="15" max="90" value="45" />
+          </label>
+          <label>Drainage efficiency <output id="drainOut">52</output> %
+            <input id="drainage" type="range" min="0" max="100" value="52" />
+          </label>
+          <label>Absorption capacity <output id="absorbOut">24</output> %
+            <input id="absorption" type="range" min="0" max="80" value="24" />
+          </label>
+          <label>Simulation speed <output id="speedOut">1.6</output>x
+            <input id="speed" type="range" min="2" max="60" value="16" />
+          </label>
+          <label>Gauss-Seidel tolerance <output id="tolOut">0.006</output> m
+            <input id="tolerance" type="range" min="1" max="50" value="6" />
+          </label>
+          <label>Maximum iterations <output id="iterOut">5</output>
+            <input id="maxIter" type="range" min="1" max="16" value="5" />
+          </label>
+        </section>
+
+        <section class="panel-section scenario-grid">
+          <button data-scenario="storm">Storm Cell</button>
+          <button data-scenario="cloudburst">Cloudburst</button>
+          <button data-scenario="blocked">Blocked Drainage</button>
+          <button data-scenario="climate">Climate +20%</button>
+          <button data-scenario="urban">Urban Expansion</button>
+          <button data-scenario="multi">Multiple Failure</button>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>City Terrain & Rain Source</h2>
+            <span id="weatherStatus">manual</span>
+          </div>
+          <label>Simulation geography
+            <select id="weatherCity">
+              <option value="0,0,Virtual">Virtual Teaching Terrain</option>
+              <option value="12.9716,77.5946,Bengaluru">Bengaluru</option>
+              <option value="19.0760,72.8777,Mumbai">Mumbai</option>
+              <option value="13.0827,80.2707,Chennai">Chennai</option>
+              <option value="28.6139,77.2090,Delhi">Delhi</option>
+              <option value="27.7172,85.3240,Kathmandu">Kathmandu</option>
+            </select>
+          </label>
+          <label>Rainfall source
+            <select id="rainSource">
+              <option value="manual">Manual slider</option>
+              <option value="live">Live weather API</option>
+              <option value="incident">Incident scenario</option>
+            </select>
+          </label>
+          <label>Incident simulation
+            <select id="incidentScenario">
+              <option value="bengaluru_2022">Bengaluru East Floods, 2022</option>
+              <option value="mumbai_2005">Mumbai 26 July Flood, 2005</option>
+              <option value="chennai_2015">Chennai Floods, Dec 2015</option>
+              <option value="delhi_2023">Delhi Yamuna Floodplain, 2023</option>
+              <option value="kathmandu_basin">Kathmandu valley basin flood</option>
+              <option value="dam_breach">Generic upstream dam breach</option>
+            </select>
+          </label>
+          <div class="tool-row">
+            <button id="fetchWeather">Fetch Weather</button>
+            <button id="applyWeather">Apply Rainfall</button>
+          </div>
+          <button id="applyIncident" class="wide-btn">Apply Incident Scenario</button>
+          <div id="weatherReadout" class="walkthrough"></div>
+          <div id="incidentImpact" class="narration"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>Dam / Flood Source Placement</h2>
+            <span id="damStatus">fixed source</span>
+          </div>
+          <div class="tool-row">
+            <button id="placeDam">Place By Click</button>
+            <button id="moveDamToCell">Move To Selected Cell</button>
+          </div>
+          <label>Source column i <output id="damXOut">17</output>
+            <input id="damX" type="range" min="2" max="71" value="17" />
+          </label>
+          <label>Source row j <output id="damYOut">27</output>
+            <input id="damY" type="range" min="2" max="71" value="27" />
+          </label>
+          <label>Reservoir volume multiplier <output id="reservoirOut">1.0</output>x
+            <input id="reservoirVolume" type="range" min="2" max="30" value="10" />
+          </label>
+          <div id="damReadout" class="walkthrough"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>Numerical Computation Walkthrough</h2>
+            <span id="selectedCellLabel">cell [42,48]</span>
+          </div>
+          <div class="tool-row">
+            <button id="teacherMode">Numerical Walkthrough Mode</button>
+            <button id="singleStep">Step Solver</button>
+          </div>
+          <div class="cell-picker">
+            <label>i column <output id="cellXOut">42</output>
+              <input id="cellX" type="range" min="1" max="72" value="42" />
+            </label>
+            <label>j row <output id="cellYOut">48</output>
+              <input id="cellY" type="range" min="1" max="72" value="48" />
+            </label>
+          </div>
+          <div id="walkthrough" class="walkthrough"></div>
+          <canvas id="stencil" height="180"></canvas>
+          <div id="teacherNarration" class="narration"></div>
+        </section>
+
+        <section class="panel-section dashboard">
+          <div class="metric">
+            <span>Flooded Area</span>
+            <strong id="floodArea">0.0%</strong>
+          </div>
+          <div class="metric">
+            <span>Peak Depth</span>
+            <strong id="peakDepth">0.00 m</strong>
+          </div>
+          <div class="metric">
+            <span>Peak Velocity</span>
+            <strong id="peakVelocity">0.00 m/s</strong>
+          </div>
+          <div class="metric">
+            <span>Impact Estimate</span>
+            <strong id="population">0</strong>
+          </div>
+          <div class="metric">
+            <span>Solver Iterations</span>
+            <strong id="solverIterations">0</strong>
+          </div>
+          <div class="metric">
+            <span>Residual Error</span>
+            <strong id="residualError">0.000</strong>
+          </div>
+          <div class="metric">
+            <span>High Risk Cells</span>
+            <strong id="riskCells">0</strong>
+          </div>
+          <div class="metric">
+            <span>Water Volume</span>
+            <strong id="waterVolume">0</strong>
+          </div>
+          <canvas id="chart" height="90"></canvas>
+          <canvas id="convergenceChart" height="80"></canvas>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>Import Real Terrain Data</h2>
+            <span id="terrainStatus">procedural DEM</span>
+          </div>
+          <p class="helper-text">
+            Upload a DEM CSV or grayscale heightmap to replace presets with real elevation data.
+          </p>
+          <label class="file-label">Import CSV elevation grid
+            <input id="csvImport" type="file" accept=".csv,.txt" />
+          </label>
+          <label class="file-label">Import grayscale heightmap
+            <input id="heightmapImport" type="file" accept="image/*" />
+          </label>
+          <div class="scenario-grid">
+            <button data-terrain="procedural">Procedural City</button>
+            <button data-terrain="flat">Flat Test</button>
+            <button data-terrain="hill">Single Hill</button>
+            <button data-terrain="basin">Valley Basin</button>
+            <button data-terrain="river">River Channel</button>
+            <button data-terrain="dam">Upstream Dam</button>
+          </div>
+        </section>
+      </aside>
+
+      <section class="science-panel">
+        <div class="tabs" role="tablist">
+          <button class="active" data-tab="math">Numerical Model</button>
+          <button data-tab="cells">Cell Matrix</button>
+          <button data-tab="equations">Live Equations</button>
+          <button data-tab="discretization">Discretization</button>
+          <button data-tab="validation">Validation</button>
+          <button data-tab="risk">Risk Logic</button>
+        </div>
+
+        <article id="mathTab" class="tab-page active">
+          <h2>Mathematics Solving a Disaster Problem</h2>
+          <p>
+            Terrain is discretized into a grid of computational cells. Each step updates water depth
+            from rainfall, dam release, infiltration, drainage, and flux exchanged with neighboring cells.
+          </p>
+          <div class="formula">
+            h[i,j]^(t+1) = h[i,j]^t + dt(R - I - D) + sum(Q_neighbors)
+          </div>
+          <div class="formula">
+            Q = k A sqrt(g S) (1 - n), where S = d(elevation + water depth) / dx
+          </div>
+          <div class="formula">
+            Gauss-Seidel: use the newest available neighbor values immediately inside the iteration.
+          </div>
+          <p>
+            Real city terrain has irregular slopes, obstacles, drainage and dam-release boundaries, so
+            exact analytical solutions are impractical. The solver approximates local physics repeatedly
+            until the residual error falls below tolerance or the maximum iteration count is reached.
+          </p>
+        </article>
+
+        <article id="cellsTab" class="tab-page">
+          <h2>Live Matrix Visualization</h2>
+          <div class="matrix-controls">
+            <label>Matrix window <output id="matrixSizeOut">7x7</output>
+              <input id="matrixSize" type="range" min="3" max="13" step="2" value="7" />
+            </label>
+          </div>
+          <div class="matrix-lab">
+            <div><h3>Elevation E[i,j]</h3><div id="elevationMatrix" class="heat-matrix"></div></div>
+            <div><h3>Water H[i,j]</h3><div id="waterMatrix" class="heat-matrix"></div></div>
+            <div><h3>Velocity V[i,j]</h3><div id="velocityMatrix" class="heat-matrix"></div></div>
+            <div><h3>Risk R[i,j]</h3><div id="riskMatrix" class="heat-matrix"></div></div>
+          </div>
+          <div class="matrix-wrap">
+            <pre id="matrixReadout"></pre>
+          </div>
+          <p>
+            Each cell stores elevation, water depth, roughness, absorption, drainage, pressure,
+            velocity, slope, and neighbor flow. Highlighted cells are the selected cell and its
+            finite-difference neighbors.
+          </p>
+        </article>
+
+        <article id="equationsTab" class="tab-page">
+          <h2>Live Mathematical Equation Panel</h2>
+          <p>
+            These equations use the selected cell and its current neighbors. Values update while the
+            Gauss-Seidel solver iterates through the grid.
+          </p>
+          <div id="equationPanel" class="equation-panel"></div>
+        </article>
+
+        <article id="discretizationTab" class="tab-page">
+          <h2>Educational Terrain Discretization View</h2>
+          <p>
+            A continuous terrain surface becomes computable when sampled into cells. Each cell stores
+            a number, and neighboring numbers create finite differences for slope, direction, velocity,
+            and flood risk.
+          </p>
+          <div class="overlay-toggles">
+            <label><input id="toggleGrid" type="checkbox" checked /> cell mesh</label>
+            <label><input id="toggleWater" type="checkbox" checked /> water mesh</label>
+            <label><input id="toggleRisk" type="checkbox" checked /> risk overlay</label>
+            <label><input id="toggleResidual" type="checkbox" checked /> residual highlight</label>
+          </div>
+          <div class="discretization-diagram">
+            <div>Continuous terrain</div>
+            <div class="arrow">sample</div>
+            <div>Elevation matrix E</div>
+            <div class="arrow">finite difference</div>
+            <div>Slope and flow</div>
+            <div class="arrow">iterate</div>
+            <div>Flood prediction</div>
+          </div>
+        </article>
+
+        <article id="validationTab" class="tab-page">
+          <h2>Validation Scenarios</h2>
+          <p>
+            Use controlled terrains to compare expected mathematical behavior with the simulated result.
+            Flat terrain should spread slowly and evenly, a basin should accumulate water, a river channel
+            should guide flow, and an upstream dam should create a fast flood wave.
+          </p>
+          <div id="validationNotes" class="risk-rules">
+            <span>Flat: no preferred slope, slow diffusion.</span>
+            <span>Hill: water moves away from the peak.</span>
+            <span>Basin: low center accumulates depth.</span>
+            <span>River: channel controls propagation path.</span>
+          </div>
+        </article>
+
+        <article id="riskTab" class="tab-page">
+          <h2>Dynamic Flood Risk Zoning</h2>
+          <p>
+            Risk is classified from water depth, velocity, and duration. Severe zones combine deep
+            standing water with fast flow, making them high-priority evacuation regions.
+          </p>
+          <div class="risk-rules">
+            <span>Green: depth &lt; 0.15 m</span>
+            <span>Yellow: 0.15-0.45 m</span>
+            <span>Orange: 0.45-0.90 m or high velocity</span>
+            <span>Red: &gt; 0.90 m, sustained inundation, or dam wave</span>
+          </div>
+        </article>
+      </section>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>
